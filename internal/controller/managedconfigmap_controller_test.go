@@ -51,7 +51,13 @@ var _ = Describe("ManagedConfigMap Controller", func() {
 						Name:      resourceName,
 						Namespace: "default",
 					},
-					// TODO(user): Specify other spec details if needed.
+					Spec: konfigmapv1alpha1.ManagedConfigMapSpec{
+						ConfigMapRef: konfigmapv1alpha1.ConfigMapReference{Name: "test-config"},
+						WorkloadBindings: []konfigmapv1alpha1.WorkloadBinding{
+							{Kind: "Deployment", Name: "test-app"},
+						},
+						Retention: konfigmapv1alpha1.RetentionPolicy{Snapshots: 10, DiffHistory: 50},
+					},
 				}
 				Expect(k8sClient.Create(ctx, resource)).To(Succeed())
 			}
