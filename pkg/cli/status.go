@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"text/tabwriter"
 
@@ -42,12 +43,16 @@ func runStatus(name, namespace string) error {
 		return fmt.Errorf("create client: %w", err)
 	}
 
+	return runStatusWithClient(c, name, namespace, os.Stdout)
+}
+
+func runStatusWithClient(c client.Client, name, namespace string, out io.Writer) error {
 	var mcm v1alpha1.ManagedConfigMap
 	if err := c.Get(context.Background(), types.NamespacedName{Name: name, Namespace: namespace}, &mcm); err != nil {
 		return fmt.Errorf("get ManagedConfigMap: %w", err)
 	}
 
-	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	fmt.Fprintf(w, "ConfigMap:\t%s\n", mcm.Spec.ConfigMapRef.Name)
 	fmt.Fprintf(w, "Namespace:\t%s\n", mcm.Namespace)
 	fmt.Fprintf(w, "Version:\t%d\n", mcm.Status.CurrentVersion)
