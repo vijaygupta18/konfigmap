@@ -140,6 +140,14 @@ docker-buildx: ## Build and push docker image for the manager for cross-platform
 	- $(CONTAINER_TOOL) buildx rm konfigmap-builder
 	rm Dockerfile.cross
 
+.PHONY: cli-build
+cli-build: ## Build the kubectl-konfigmap CLI binary.
+	go build -o bin/kubectl-konfigmap cmd/kubectl-konfigmap/main.go
+
+.PHONY: helm-package
+helm-package: ## Package the Helm chart.
+	helm package deploy/helm/konfigmap/ -d dist/
+
 .PHONY: build-installer
 build-installer: manifests generate kustomize ## Generate a consolidated YAML with CRDs and deployment.
 	mkdir -p dist
