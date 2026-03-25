@@ -1,0 +1,14 @@
+apiVersion: v2
+name: konfigmap
+description: Kubernetes ConfigMap version control, rollback, and canary rollout operator
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+keywords:
+  - kubernetes
+  - configmap
+  - versioning
+  - rollback
+  - canary
+maintainers:
+  - name: Vijay Gupta

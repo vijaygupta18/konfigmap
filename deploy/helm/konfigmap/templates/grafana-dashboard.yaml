@@ -1,0 +1,85 @@
+{{- if .Values.grafanaDashboard.enabled }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-grafana-dashboard
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: konfigmap
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    grafana_dashboard: "1"
+data:
+  konfigmap-dashboard.json: |
+    {
+      "annotations": { "list": [] },
+      "editable": true,
+      "fiscalYearStartMonth": 0,
+      "graphTooltip": 0,
+      "links": [],
+      "panels": [
+        {
+          "title": "Version Timeline",
+          "type": "timeseries",
+          "datasource": "Prometheus",
+          "targets": [
+            { "expr": "konfigmap_current_version", "legendFormat": "{{`{{configmap}}`}}/{{`{{namespace}}`}}" }
+          ],
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 }
+        },
+        {
+          "title": "Canary Success Rate",
+          "type": "piechart",
+          "datasource": "Prometheus",
+          "targets": [
+            { "expr": "sum(konfigmap_canary_successes_total)", "legendFormat": "Success" },
+            { "expr": "sum(konfigmap_canary_failures_total)", "legendFormat": "Failure" }
+          ],
+          "gridPos": { "h": 8, "w": 6, "x": 12, "y": 0 }
+        },
+        {
+          "title": "Rollback Frequency",
+          "type": "barchart",
+          "datasource": "Prometheus",
+          "targets": [
+            { "expr": "sum by (trigger) (rate(konfigmap_rollbacks_total[1h]))", "legendFormat": "{{`{{trigger}}`}}" }
+          ],
+          "gridPos": { "h": 8, "w": 6, "x": 18, "y": 0 }
+        },
+        {
+          "title": "GC Activity",
+          "type": "timeseries",
+          "datasource": "Prometheus",
+          "targets": [
+            { "expr": "rate(konfigmap_gc_snapshots_converted_total[5m])", "legendFormat": "Snapshots Converted" },
+            { "expr": "rate(konfigmap_gc_versions_deleted_total[5m])", "legendFormat": "Versions Deleted" }
+          ],
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 }
+        },
+        {
+          "title": "Reconcile Latency",
+          "type": "timeseries",
+          "datasource": "Prometheus",
+          "targets": [
+            { "expr": "histogram_quantile(0.99, rate(konfigmap_reconcile_duration_seconds_bucket[5m]))", "legendFormat": "p99 {{`{{reconciler}}`}}" },
+            { "expr": "histogram_quantile(0.50, rate(konfigmap_reconcile_duration_seconds_bucket[5m]))", "legendFormat": "p50 {{`{{reconciler}}`}}" }
+          ],
+          "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 }
+        },
+        {
+          "title": "Reconcile Errors",
+          "type": "timeseries",
+          "datasource": "Prometheus",
+          "targets": [
+            { "expr": "rate(konfigmap_reconcile_errors_total[5m])", "legendFormat": "{{`{{reconciler}}`}}" }
+          ],
+          "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 }
+        }
+      ],
+      "schemaVersion": 39,
+      "tags": ["konfigmap", "kubernetes", "configmap"],
+      "templating": { "list": [] },
+      "time": { "from": "now-1h", "to": "now" },
+      "title": "konfigmap Overview",
+      "uid": "konfigmap-overview"
+    }
+{{- end }}
