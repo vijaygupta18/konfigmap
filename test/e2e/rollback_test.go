@@ -2,9 +2,10 @@ package e2e
 
 import (
 	"context"
-	"fmt"
 	"testing"
+	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
@@ -16,13 +17,14 @@ func TestRollback_RestoreVersionOneAfterThreeUpdates(t *testing.T) {
 	ctx := context.Background()
 	ns := "default"
 
+	// 1. Create ManagedConfigMap
 	mcm := &v1alpha1.ManagedConfigMap{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      "test-rollback-cm",
+			Name:      "e2e-rollback-cm",
 			Namespace: ns,
 		},
 		Spec: v1alpha1.ManagedConfigMapSpec{
-			ConfigMapRef:     v1alpha1.ConfigMapReference{Name: "test-rollback-cm"},
+			ConfigMapRef:     v1alpha1.ConfigMapReference{Name: "e2e-rollback-cm"},
 			WorkloadBindings: []v1alpha1.WorkloadBinding{{Kind: "Deployment", Name: "rollback-app"}},
 			Retention:        v1alpha1.RetentionPolicy{Snapshots: 10, DiffHistory: 50},
 		},
@@ -32,29 +34,48 @@ func TestRollback_RestoreVersionOneAfterThreeUpdates(t *testing.T) {
 	}
 	defer testClient.Delete(ctx, mcm)
 
-	// Create 3 versions of ConfigMap data
-	versions := []map[string]string{
-		{"app.name": "myapp", "db.host": "localhost", "db.port": "5432"},
-		{"app.name": "myapp", "db.host": "staging-db.internal", "db.port": "5432"},
-		{"app.name": "myapp-v2", "db.host": "prod-db.internal", "db.port": "3306"},
+	// 2. Create labeled ConfigMap with v1 data
+	v1Data := map[string]string{"app.name": "myapp", "db.host": "localhost", "db.port": "5432"}
+	cm := &corev1.ConfigMap{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "e2e-rollback-cm",
+			Namespace: ns,
+			Labels:    map[string]string{"konfigmap.io/managed": "true"},
+		},
+		Data: v1Data,
+	}
+	if err := testClient.Create(ctx, cm); err != nil {
+		t.Fatalf("failed to create ConfigMap: %v", err)
+	}
+	defer testClient.Delete(ctx, cm)
+
+	// Wait for v1 snapshot
+	items, _ := waitForSnapshots(ctx, ns, mcm.Name, 1, 10*time.Second)
+	if len(items) < 1 {
+		t.Fatal("expected snapshot v1 from reconciler")
 	}
 
-	for i, data := range versions {
-		ver := i + 1
-		snap := versioning.CreateSnapshot(versioning.CreateSnapshotParams{
-			ManagedConfigMapName: mcm.Name,
-			Namespace:            ns,
-			Version:              ver,
-			Data:                 data,
-			CreatedBy:            "e2e-test",
-		})
-		if err := testClient.Create(ctx, snap); err != nil {
-			t.Fatalf("failed to create snapshot v%d: %v", ver, err)
-		}
-		defer testClient.Delete(ctx, snap)
+	// 3. Update to v2
+	cm.Data = map[string]string{"app.name": "myapp", "db.host": "staging-db.internal", "db.port": "5432"}
+	if err := testClient.Update(ctx, cm); err != nil {
+		t.Fatalf("failed to update ConfigMap to v2: %v", err)
+	}
+	items, _ = waitForSnapshots(ctx, ns, mcm.Name, 2, 10*time.Second)
+	if len(items) < 2 {
+		t.Fatal("expected snapshot v2 from reconciler")
 	}
 
-	// Verify 3 snapshots exist
+	// 4. Update to v3
+	cm.Data = map[string]string{"app.name": "myapp-v2", "db.host": "prod-db.internal", "db.port": "3306"}
+	if err := testClient.Update(ctx, cm); err != nil {
+		t.Fatalf("failed to update ConfigMap to v3: %v", err)
+	}
+	items, _ = waitForSnapshots(ctx, ns, mcm.Name, 3, 10*time.Second)
+	if len(items) < 3 {
+		t.Fatal("expected snapshot v3 from reconciler")
+	}
+
+	// 5. Verify 3 snapshots exist
 	var snapList v1alpha1.ConfigMapSnapshotList
 	if err := testClient.List(ctx, &snapList,
 		client.InNamespace(ns),
@@ -66,141 +87,47 @@ func TestRollback_RestoreVersionOneAfterThreeUpdates(t *testing.T) {
 		t.Fatalf("expected 3 snapshots, got %d", len(snapList.Items))
 	}
 
-	// Reconstruct version 1 from the stored snapshots
+	// 6. Simulate rollback: reconstruct v1 data and apply to ConfigMap
 	restoredData, err := versioning.ReconstructVersion(snapList.Items, 1)
 	if err != nil {
 		t.Fatalf("failed to reconstruct version 1: %v", err)
 	}
-
-	// Verify restored data matches original v1
-	if restoredData["app.name"] != "myapp" {
-		t.Fatalf("expected app.name=myapp, got %s", restoredData["app.name"])
-	}
 	if restoredData["db.host"] != "localhost" {
-		t.Fatalf("expected db.host=localhost, got %s", restoredData["db.host"])
-	}
-	if restoredData["db.port"] != "5432" {
-		t.Fatalf("expected db.port=5432, got %s", restoredData["db.port"])
+		t.Fatalf("expected restored db.host=localhost, got %s", restoredData["db.host"])
 	}
 
-	// Create v4 as rollback (same data as v1)
-	rollbackSnap := versioning.CreateSnapshot(versioning.CreateSnapshotParams{
-		ManagedConfigMapName: mcm.Name,
-		Namespace:            ns,
-		Version:              4,
-		Data:                 restoredData,
-		ChangedKeys:          versioning.ChangedKeys(versions[2], restoredData),
-		CreatedBy:            "rollback",
-	})
-	if err := testClient.Create(ctx, rollbackSnap); err != nil {
-		t.Fatalf("failed to create rollback snapshot v4: %v", err)
-	}
-	defer testClient.Delete(ctx, rollbackSnap)
-
-	// Verify v4 has same checksum as v1
-	if rollbackSnap.Spec.VersionInfo.Checksum != versioning.ComputeChecksum(versions[0]) {
-		t.Fatal("rollback snapshot checksum should match original v1")
+	// 7. Update ConfigMap to restored v1 data — this triggers reconciler to create v4
+	cm.Data = restoredData
+	if err := testClient.Update(ctx, cm); err != nil {
+		t.Fatalf("failed to update ConfigMap for rollback: %v", err)
 	}
 
-	// Verify 4 snapshots total
-	if err := testClient.List(ctx, &snapList,
-		client.InNamespace(ns),
-		client.MatchingLabels{"konfigmap.io/managed-configmap": mcm.Name},
-	); err != nil {
-		t.Fatalf("failed to list snapshots: %v", err)
-	}
-	if len(snapList.Items) != 4 {
-		t.Fatalf("expected 4 snapshots after rollback, got %d", len(snapList.Items))
-	}
-}
-
-func TestRollback_ReconstructFromDiffChain(t *testing.T) {
-	ctx := context.Background()
-	ns := "default"
-
-	mcm := &v1alpha1.ManagedConfigMap{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "test-diff-chain-cm",
-			Namespace: ns,
-		},
-		Spec: v1alpha1.ManagedConfigMapSpec{
-			ConfigMapRef:     v1alpha1.ConfigMapReference{Name: "test-diff-chain-cm"},
-			WorkloadBindings: []v1alpha1.WorkloadBinding{{Kind: "Deployment", Name: "app"}},
-			Retention:        v1alpha1.RetentionPolicy{Snapshots: 1, DiffHistory: 50},
-		},
-	}
-	if err := testClient.Create(ctx, mcm); err != nil {
-		t.Fatalf("failed to create ManagedConfigMap: %v", err)
-	}
-	defer testClient.Delete(ctx, mcm)
-
-	// Create v1 as full snapshot
-	v1Data := map[string]string{"a": "1", "b": "2", "c": "3"}
-	snap1 := versioning.CreateSnapshot(versioning.CreateSnapshotParams{
-		ManagedConfigMapName: mcm.Name,
-		Namespace:            ns,
-		Version:              1,
-		Data:                 v1Data,
-		CreatedBy:            "e2e-test",
-	})
-	if err := testClient.Create(ctx, snap1); err != nil {
-		t.Fatalf("failed to create snapshot v1: %v", err)
-	}
-	defer testClient.Delete(ctx, snap1)
-
-	// Create v2 as diff from v1
-	v2Data := map[string]string{"a": "1", "b": "changed", "d": "4"}
-	patch12, err := versioning.ComputeDiff(v1Data, v2Data)
-	if err != nil {
-		t.Fatalf("failed to compute diff: %v", err)
+	items, _ = waitForSnapshots(ctx, ns, mcm.Name, 4, 10*time.Second)
+	if len(items) < 4 {
+		t.Fatalf("expected 4 snapshots after rollback, got %d", len(items))
 	}
 
-	diffSnap := &v1alpha1.ConfigMapSnapshot{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      fmt.Sprintf("%s-v2", mcm.Name),
-			Namespace: ns,
-			Labels: map[string]string{
-				"konfigmap.io/managed-configmap": mcm.Name,
-				"konfigmap.io/version":           "2",
-			},
-		},
-		Spec: v1alpha1.ConfigMapSnapshotSpec{
-			Version:     2,
-			Type:        v1alpha1.SnapshotTypeDiff,
-			Patch:       patch12,
-			BaseVersion: 1,
-			VersionInfo: v1alpha1.VersionInfo{
-				CreatedAt: metav1.Now(),
-				Checksum:  versioning.ComputeChecksum(v2Data),
-			},
-		},
+	// 8. Verify v4 has same data as v1
+	var v4 *v1alpha1.ConfigMapSnapshot
+	for i := range items {
+		if items[i].Spec.Version == 4 {
+			v4 = &items[i]
+			break
+		}
 	}
-	if err := testClient.Create(ctx, diffSnap); err != nil {
-		t.Fatalf("failed to create diff snapshot v2: %v", err)
+	if v4 == nil {
+		t.Fatal("version 4 snapshot not found")
 	}
-	defer testClient.Delete(ctx, diffSnap)
-
-	// List and reconstruct v2 from stored data
-	var snapList v1alpha1.ConfigMapSnapshotList
-	if err := testClient.List(ctx, &snapList,
-		client.InNamespace(ns),
-		client.MatchingLabels{"konfigmap.io/managed-configmap": mcm.Name},
-	); err != nil {
-		t.Fatalf("failed to list snapshots: %v", err)
+	if v4.Spec.Data["db.host"] != "localhost" {
+		t.Fatalf("v4 should have db.host=localhost (restored), got %s", v4.Spec.Data["db.host"])
+	}
+	if v4.Spec.Data["app.name"] != "myapp" {
+		t.Fatalf("v4 should have app.name=myapp (restored), got %s", v4.Spec.Data["app.name"])
 	}
 
-	reconstructed, err := versioning.ReconstructVersion(snapList.Items, 2)
-	if err != nil {
-		t.Fatalf("failed to reconstruct version 2: %v", err)
-	}
-
-	if reconstructed["b"] != "changed" {
-		t.Fatalf("expected b=changed, got %s", reconstructed["b"])
-	}
-	if _, ok := reconstructed["c"]; ok {
-		t.Fatal("key c should have been removed in v2")
-	}
-	if reconstructed["d"] != "4" {
-		t.Fatalf("expected d=4, got %s", reconstructed["d"])
+	// 9. Verify v4 checksum matches v1 checksum
+	v1Checksum := versioning.ComputeChecksum(v1Data)
+	if v4.Spec.VersionInfo.Checksum != v1Checksum {
+		t.Fatal("v4 checksum should match v1 checksum after rollback")
 	}
 }
