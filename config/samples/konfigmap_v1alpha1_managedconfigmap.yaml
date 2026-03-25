@@ -1,0 +1,9 @@
+apiVersion: konfigmap.konfigmap.io/v1alpha1
+kind: ManagedConfigMap
+metadata:
+  labels:
+    app.kubernetes.io/name: konfigmap
+    app.kubernetes.io/managed-by: kustomize
+  name: managedconfigmap-sample
+spec:
+  # TODO(user): Add fields here

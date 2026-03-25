@@ -8,4 +8,14 @@ layout:
 - go.kubebuilder.io/v4
 projectName: konfigmap
 repo: github.com/vijaygupta/konfigmap
+resources:
+- api:
+    crdVersion: v1
+    namespaced: true
+  controller: true
+  domain: konfigmap.io
+  group: konfigmap
+  kind: ManagedConfigMap
+  path: github.com/vijaygupta/konfigmap/api/v1alpha1
+  version: v1alpha1
 version: "3"
