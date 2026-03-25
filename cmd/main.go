@@ -20,6 +20,7 @@ import (
 	"crypto/tls"
 	"flag"
 	"os"
+	"time"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
 	// to ensure that exec-entrypoint and run can make use of them.
@@ -37,6 +38,7 @@ import (
 
 	konfigmapv1alpha1 "github.com/vijaygupta/konfigmap/api/v1alpha1"
 	"github.com/vijaygupta/konfigmap/internal/controller"
+	kwebhook "github.com/vijaygupta/konfigmap/internal/webhook"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -61,6 +63,8 @@ func main() {
 	var probeAddr string
 	var secureMetrics bool
 	var enableHTTP2 bool
+	var gcInterval time.Duration
+	var maxConfigMapSize int64
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
@@ -79,6 +83,10 @@ func main() {
 	flag.StringVar(&metricsCertKey, "metrics-cert-key", "tls.key", "The name of the metrics server key file.")
 	flag.BoolVar(&enableHTTP2, "enable-http2", false,
 		"If set, HTTP/2 will be enabled for the metrics and webhook servers")
+	flag.DurationVar(&gcInterval, "gc-interval", 5*time.Minute,
+		"Interval between garbage collection cycles for old ConfigMapSnapshots.")
+	flag.Int64Var(&maxConfigMapSize, "max-configmap-size", 512*1024,
+		"Maximum ConfigMap data size in bytes before skipping versioning.")
 	opts := zap.Options{
 		Development: true,
 	}
@@ -183,6 +191,46 @@ func main() {
 		Scheme: mgr.GetScheme(),
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "Failed to create controller", "controller", "ManagedConfigMap")
+		os.Exit(1)
+	}
+
+	// ConfigMap reconciler — core versioning loop
+	configMapReconciler := &controller.ConfigMapReconciler{
+		Client:           mgr.GetClient(),
+		Scheme:           mgr.GetScheme(),
+		WorkloadUpdater:  controller.NewWorkloadUpdater(mgr.GetClient()),
+		MaxConfigMapSize: maxConfigMapSize,
+	}
+	if err := configMapReconciler.SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "ConfigMap")
+		os.Exit(1)
+	}
+
+	// Canary reconciler — progressive rollout
+	if err := (&controller.CanaryReconciler{
+		Client: mgr.GetClient(),
+		Scheme: mgr.GetScheme(),
+	}).SetupWithManager(mgr); err != nil {
+		setupLog.Error(err, "Failed to create controller", "controller", "Canary")
+		os.Exit(1)
+	}
+
+	// GC reconciler — runs as a periodic runnable, not a standard reconciler
+	gcReconciler := &controller.GCReconciler{
+		Client:   mgr.GetClient(),
+		Scheme:   mgr.GetScheme(),
+		Interval: gcInterval,
+	}
+	if err := mgr.Add(gcReconciler); err != nil {
+		setupLog.Error(err, "Failed to add GC runnable")
+		os.Exit(1)
+	}
+
+	// Validating webhook for ManagedConfigMap
+	if err := ctrl.NewWebhookManagedBy(mgr, &konfigmapv1alpha1.ManagedConfigMap{}).
+		WithValidator(&kwebhook.ManagedConfigMapValidator{Client: mgr.GetClient()}).
+		Complete(); err != nil {
+		setupLog.Error(err, "Failed to create webhook", "webhook", "ManagedConfigMap")
 		os.Exit(1)
 	}
 	// +kubebuilder:scaffold:builder
