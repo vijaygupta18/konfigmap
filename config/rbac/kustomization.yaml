@@ -28,4 +28,7 @@ resources:
 - managedconfigmap_admin_role.yaml
 - managedconfigmap_editor_role.yaml
 - managedconfigmap_viewer_role.yaml
-
+# Controller and CLI RBAC
+- controller_clusterrole.yaml
+- controller_clusterrolebinding.yaml
+- cli_clusterrole.yaml
