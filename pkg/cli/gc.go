@@ -8,6 +8,7 @@ import (
 	"sort"
 
 	"github.com/spf13/cobra"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/config"
@@ -95,32 +96,38 @@ func runGCWithClient(c client.Client, name, namespace string, out io.Writer) err
 	deletedCount := 0
 
 	// 4. Convert excess full snapshots to diffs (keep the newest maxSnapshots)
+	// Process from highest to lowest version — this ensures we don't try to
+	// convert the anchor (lowest) snapshot since there's nothing below it.
 	if len(fullSnapshots) > maxSnapshots {
 		toConvert := fullSnapshots[maxSnapshots:]
-		for _, snap := range toConvert {
-			// Find the base version (the nearest older full snapshot that will be kept)
+		// Track which snapshots remain as full (both kept and unconvertible)
+		remainingFull := make(map[int]map[string]string)
+		for _, s := range fullSnapshots[:maxSnapshots] {
+			remainingFull[s.Spec.Version] = s.Spec.Data
+		}
+
+		// Sort toConvert by version ascending — process lowest first so the
+		// very oldest becomes the anchor and subsequent ones diff off it.
+		sort.Slice(toConvert, func(i, j int) bool {
+			return toConvert[i].Spec.Version < toConvert[j].Spec.Version
+		})
+		for i := 0; i < len(toConvert); i++ {
+			snap := toConvert[i]
+
+			// Find the nearest full snapshot below this version (kept or unconverted)
 			baseVersion := 0
-			for _, kept := range fullSnapshots[:maxSnapshots] {
-				if kept.Spec.Version < snap.Spec.Version && kept.Spec.Version > baseVersion {
-					baseVersion = kept.Spec.Version
+			for v := range remainingFull {
+				if v < snap.Spec.Version && v > baseVersion {
+					baseVersion = v
 				}
 			}
 			if baseVersion == 0 {
-				// No anchor snapshot below this one; skip conversion
+				// This is the anchor — keep it as a full snapshot
+				remainingFull[snap.Spec.Version] = snap.Spec.Data
 				continue
 			}
 
-			// Find the base snapshot data
-			var baseData map[string]string
-			for _, kept := range fullSnapshots {
-				if kept.Spec.Version == baseVersion {
-					baseData = kept.Spec.Data
-					break
-				}
-			}
-			if baseData == nil {
-				continue
-			}
+			baseData := remainingFull[baseVersion]
 
 			// Compute forward diff
 			patch, err := versioning.ComputeDiff(baseData, snap.Spec.Data)
@@ -129,25 +136,38 @@ func runGCWithClient(c client.Client, name, namespace string, out io.Writer) err
 				continue
 			}
 
-			// Create new diff snapshot
-			diffSnap := snap.DeepCopy()
-			diffSnap.Name = fmt.Sprintf("%s-v%d", name, snap.Spec.Version)
-			diffSnap.ResourceVersion = ""
-			diffSnap.UID = ""
-			diffSnap.Spec.Type = v1alpha1.SnapshotTypeDiff
-			diffSnap.Spec.Patch = patch
-			diffSnap.Spec.BaseVersion = baseVersion
-			diffSnap.Spec.Data = nil
+			// Save snapshot metadata before deleting
+			version := snap.Spec.Version
+			versionInfo := snap.Spec.VersionInfo
+			labels := snap.Labels
+			ownerRefs := snap.OwnerReferences
 
-			if err := c.Create(ctx, diffSnap); err != nil {
-				fmt.Fprintf(out, "Warning: failed to create diff for v%d: %v\n", snap.Spec.Version, err)
+			// Delete old full snapshot first
+			snapCopy := snap
+			if err := c.Delete(ctx, &snapCopy); err != nil {
+				fmt.Fprintf(out, "Warning: failed to delete old snapshot v%d: %v\n", version, err)
 				continue
 			}
 
-			// Delete old full snapshot
-			snapCopy := snap
-			if err := c.Delete(ctx, &snapCopy); err != nil {
-				fmt.Fprintf(out, "Warning: failed to delete old snapshot v%d: %v\n", snap.Spec.Version, err)
+			// Create new diff snapshot with same name
+			diffSnap := &v1alpha1.ConfigMapSnapshot{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:            fmt.Sprintf("%s-v%d", name, version),
+					Namespace:       namespace,
+					Labels:          labels,
+					OwnerReferences: ownerRefs,
+				},
+				Spec: v1alpha1.ConfigMapSnapshotSpec{
+					Version:     version,
+					Type:        v1alpha1.SnapshotTypeDiff,
+					Patch:       patch,
+					BaseVersion: baseVersion,
+					VersionInfo: versionInfo,
+				},
+			}
+
+			if err := c.Create(ctx, diffSnap); err != nil {
+				fmt.Fprintf(out, "Warning: failed to create diff for v%d: %v\n", version, err)
 				continue
 			}
 
