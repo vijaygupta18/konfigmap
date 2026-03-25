@@ -1,0 +1,15 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: konfigmap-controller
+  labels:
+    app.kubernetes.io/name: konfigmap
+    app.kubernetes.io/managed-by: kustomize
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: konfigmap-controller
+subjects:
+  - kind: ServiceAccount
+    name: konfigmap-controller-manager
+    namespace: konfigmap-system

@@ -1,4 +1,5 @@
 ## Append samples of your project ##
 resources:
 - konfigmap_v1alpha1_managedconfigmap.yaml
+- konfigmap_v1alpha1_configmapsnapshot.yaml
 # +kubebuilder:scaffold:manifestskustomizesamples

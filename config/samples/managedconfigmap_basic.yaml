@@ -1,0 +1,14 @@
+apiVersion: konfigmap.io/v1alpha1
+kind: ManagedConfigMap
+metadata:
+  name: my-app-config
+  namespace: default
+spec:
+  configMapRef:
+    name: my-app-config
+  workloadBindings:
+    - kind: Deployment
+      name: my-app
+  retention:
+    snapshots: 10
+    diffHistory: 50

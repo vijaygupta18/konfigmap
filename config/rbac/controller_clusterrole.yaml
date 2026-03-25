@@ -1,0 +1,57 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: konfigmap-controller
+  labels:
+    app.kubernetes.io/name: konfigmap
+    app.kubernetes.io/managed-by: kustomize
+rules:
+  # ConfigMaps — watch managed ones, update on rollback/promote
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+
+  # Pods — list for health checks, get pod IPs
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+
+  # Events — emit K8s events
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+
+  # Deployments — patch annotations for rolling restart, scale for canary
+  - apiGroups: ["apps"]
+    resources: ["deployments", "deployments/scale"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+
+  # StatefulSets — patch update strategy for canary
+  - apiGroups: ["apps"]
+    resources: ["statefulsets"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+
+  # DaemonSets — patch for rolling restart
+  - apiGroups: ["apps"]
+    resources: ["daemonsets"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+
+  # ReplicaSets — check active references for snapshot protection
+  - apiGroups: ["apps"]
+    resources: ["replicasets"]
+    verbs: ["get", "list"]
+
+  # Jobs and CronJobs — patch for restart
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list", "watch", "update", "patch"]
+
+  # CRDs — full control
+  - apiGroups: ["konfigmap.io"]
+    resources: ["managedconfigmaps", "managedconfigmaps/status", "configmapsnapshots"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+
+  # Leader election
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]

@@ -22,6 +22,9 @@ resources:
 # default, aiding admins in cluster management. Those roles are
 # not used by the konfigmap itself. You can comment the following lines
 # if you do not want those helpers be installed with your Project.
+- configmapsnapshot_admin_role.yaml
+- configmapsnapshot_editor_role.yaml
+- configmapsnapshot_viewer_role.yaml
 - managedconfigmap_admin_role.yaml
 - managedconfigmap_editor_role.yaml
 - managedconfigmap_viewer_role.yaml

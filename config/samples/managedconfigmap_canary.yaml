@@ -1,0 +1,32 @@
+apiVersion: konfigmap.io/v1alpha1
+kind: ManagedConfigMap
+metadata:
+  name: my-app-config-canary
+  namespace: default
+spec:
+  configMapRef:
+    name: my-app-config
+  workloadBindings:
+    - kind: Deployment
+      name: my-app
+    - kind: StatefulSet
+      name: my-app-cache
+  retention:
+    snapshots: 10
+    diffHistory: 50
+  canary:
+    enabled: true
+    steps:
+      - percentage: 10
+        pauseDuration: 2m
+      - percentage: 50
+        pauseDuration: 5m
+      - percentage: 100
+    healthCheck:
+      endpoint: /healthz
+      port: 8080
+      intervalSeconds: 10
+      successThreshold: 3
+      failureThreshold: 2
+      successCodes: [200, 204]
+    autoRollback: true

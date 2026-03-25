@@ -1,0 +1,27 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: konfigmap-cli-readonly
+  labels:
+    app.kubernetes.io/name: konfigmap
+    app.kubernetes.io/managed-by: kustomize
+rules:
+  # Read CRDs
+  - apiGroups: ["konfigmap.io"]
+    resources: ["managedconfigmaps", "managedconfigmaps/status", "configmapsnapshots"]
+    verbs: ["get", "list", "watch"]
+
+  # Read ConfigMaps
+  - apiGroups: [""]
+    resources: ["configmaps"]
+    verbs: ["get", "list"]
+
+  # Read workloads
+  - apiGroups: ["apps"]
+    resources: ["deployments", "statefulsets", "daemonsets"]
+    verbs: ["get", "list"]
+
+  # Read pods for status
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get", "list"]

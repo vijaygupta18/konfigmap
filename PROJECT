@@ -18,4 +18,12 @@ resources:
   kind: ManagedConfigMap
   path: github.com/vijaygupta/konfigmap/api/v1alpha1
   version: v1alpha1
+- api:
+    crdVersion: v1
+    namespaced: true
+  domain: konfigmap.io
+  group: konfigmap
+  kind: ConfigMapSnapshot
+  path: github.com/vijaygupta/konfigmap/api/v1alpha1
+  version: v1alpha1
 version: "3"
