@@ -2,6 +2,13 @@
   <h1 align="center">konfigmap</h1>
   <p align="center"><strong>Version control for Kubernetes ConfigMaps</strong></p>
   <p align="center">Automatic versioning &bull; Instant rollback &bull; Canary config rollouts &bull; Garbage collection</p>
+  <p align="center">
+    <a href="https://github.com/vijaygupta18/konfigmap/actions/workflows/test.yml"><img alt="Tests" src="https://github.com/vijaygupta18/konfigmap/actions/workflows/test.yml/badge.svg?branch=master"></a>
+    <a href="https://github.com/vijaygupta18/konfigmap/actions/workflows/lint.yml"><img alt="Lint" src="https://github.com/vijaygupta18/konfigmap/actions/workflows/lint.yml/badge.svg?branch=master"></a>
+    <a href="https://github.com/vijaygupta18/konfigmap/actions/workflows/test-e2e.yml"><img alt="E2E Tests" src="https://github.com/vijaygupta18/konfigmap/actions/workflows/test-e2e.yml/badge.svg?branch=master"></a>
+    <a href="https://goreportcard.com/report/github.com/vijaygupta18/konfigmap"><img alt="Go Report Card" src="https://goreportcard.com/badge/github.com/vijaygupta18/konfigmap"></a>
+    <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"></a>
+  </p>
 </p>
 
 ---
@@ -14,13 +21,13 @@ $ kubectl konfigmap status my-app-config
   Canary:       none
   Workloads:    Deployment/my-app, StatefulSet/my-app-cache
 
-$ kubectl konfigmap diff my-app-config v6 v7
+$ kubectl konfigmap diff my-app-config 6 7
   database.url:  postgres://prod:5432/mydb  (unchanged)
   cache.ttl:     300 -> 30                   (changed)
   log.level:     info -> debug               (changed)
 + new.key:       some-value                  (added)
 
-$ kubectl konfigmap rollback my-app-config --to v6
+$ kubectl konfigmap rollback my-app-config 6
   ConfigMap my-app-config restored to v7 -> v6
   Rolling restart triggered for Deployment/my-app
   Rolling restart triggered for StatefulSet/my-app-cache
@@ -147,14 +154,16 @@ spec:
 | `kubectl konfigmap init <name>` | Label ConfigMap, auto-detect workloads, create initial snapshot |
 | `kubectl konfigmap status <name>` | Show version, canary state, bound workloads |
 | `kubectl konfigmap history <name>` | List all versions with timestamps and changed keys |
-| `kubectl konfigmap diff <name> v1 v2` | Show key-level diff between two versions |
-| `kubectl konfigmap rollback <name> --to v5` | Rollback to a specific version |
-| `kubectl konfigmap rollback <name> --last` | Rollback to previous version |
-| `kubectl konfigmap inspect <name> v5` | Show full data for a version |
+| `kubectl konfigmap diff <name> <v1> <v2>` | Show key-level diff between two versions (e.g. `diff my-config 6 7`) |
+| `kubectl konfigmap rollback <name> <version>` | Rollback to a specific version (recorded as a new version) |
+| `kubectl konfigmap inspect <name> <version>` | Show full data for a version |
+| `kubectl konfigmap canary status <name>` | Show canary rollout progress |
 | `kubectl konfigmap canary pause <name>` | Pause an active canary rollout |
 | `kubectl konfigmap canary promote <name>` | Skip to 100%, promote canary |
 | `kubectl konfigmap canary abort <name>` | Abort canary, rollback |
 | `kubectl konfigmap gc <name>` | Manually trigger garbage collection |
+
+All commands accept `-n/--namespace` (default: `default`). Versions are plain integers.
 
 ## How Canary Works
 
@@ -290,4 +299,4 @@ konfigmap solves this at the operator level, without waiting for upstream Kubern
 
 ## License
 
-Apache License 2.0
+Apache License 2.0 — see [LICENSE](LICENSE).
